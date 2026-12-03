@@ -52,7 +52,7 @@ async def test_finalize_api_error():
 async def test_finalize_no_ties_announces_results():
     from handlers.survey import finalizeSurvey
     update = make_poll_update()
-    result = {'status': 'finalized', 'total_voters': 15, 'books_counted': 10, 'tiebreak_categories_opened': [], 'tiebreak_deadline': None}
+    result = {'status': 'finalized', 'total_voters': 15, 'books_counted': 10, 'tiebreak_opened': False, 'tiebreak_deadline': None}
     with patch('handlers.survey.api_client.finalize_survey', return_value=result):
         await finalizeSurvey(update, make_context())
     text = update.message.reply_text.call_args[0][0]
@@ -66,12 +66,12 @@ async def test_finalize_tie_invites_second_round():
     update = make_poll_update()
     result = {
         'status': 'finalized', 'total_voters': 15, 'books_counted': 10,
-        'tiebreak_categories_opened': ['favorite'], 'tiebreak_deadline': '2027-01-12T23:59:59+00:00',
+        'tiebreak_opened': True, 'tiebreak_deadline': '2027-01-12T23:59:59+00:00',
     }
     with patch('handlers.survey.api_client.finalize_survey', return_value=result):
         await finalizeSurvey(update, make_context())
     text = update.message.reply_text.call_args[0][0]
-    assert 'Книга года' in text
+    assert 'Книгу года' in text
     assert '12.01.2027' in text
     assert '/survey' in text
     assert '/survey/results' not in text
@@ -90,29 +90,27 @@ async def test_finalize_already_closed_announces_results():
 
 
 @pytest.mark.asyncio
-async def test_finalize_pending_tiebreaks_reinvites():
-    # Called again while a tiebreak from an earlier /finalize is still open.
+async def test_finalize_pending_tiebreak_reinvites():
+    # Called again while the second round from an earlier /finalize is still open.
     from handlers.survey import finalizeSurvey
     update = make_poll_update()
-    result = {'status': 'pending_tiebreaks', 'unresolved_categories': ['favorite']}
-    tiebreaks = [
-        {'category': 'favorite', 'deadline': '2027-01-12T23:59:59+00:00', 'candidate_book_ids': [4, 6], 'resolved': False},
-    ]
+    result = {'status': 'pending_tiebreak'}
+    tiebreak = {'deadline': '2027-01-12T23:59:59+00:00', 'candidate_book_ids': [4, 6], 'resolved': False}
     with patch('handlers.survey.api_client.finalize_survey', return_value=result), \
-         patch('handlers.survey.api_client.get_survey_tiebreaks', return_value=tiebreaks):
+         patch('handlers.survey.api_client.get_survey_tiebreak', return_value=tiebreak):
         await finalizeSurvey(update, make_context())
     text = update.message.reply_text.call_args[0][0]
-    assert 'Книга года' in text
+    assert 'Книгу года' in text
     assert '12.01.2027' in text
 
 
 @pytest.mark.asyncio
-async def test_finalize_pending_tiebreaks_fetch_error():
+async def test_finalize_pending_tiebreak_fetch_error():
     from handlers.survey import finalizeSurvey
     update = make_poll_update()
-    result = {'status': 'pending_tiebreaks', 'unresolved_categories': ['favorite']}
+    result = {'status': 'pending_tiebreak'}
     with patch('handlers.survey.api_client.finalize_survey', return_value=result), \
-         patch('handlers.survey.api_client.get_survey_tiebreaks', side_effect=Exception('timeout')):
+         patch('handlers.survey.api_client.get_survey_tiebreak', side_effect=Exception('timeout')):
         await finalizeSurvey(update, make_context())
     text = update.message.reply_text.call_args[0][0]
     assert 'Не удалось' in text

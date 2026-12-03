@@ -31,7 +31,7 @@ Part of the [Book Club](https://github.com/stars/narangi-design/lists/book-club)
 | `/search query` | Find a book by title or author (any status) |
 | `/recommend` | Save the replied-to message to the site's recommendations page |
 | `/survey_start` | Announce the Book of the Year survey |
-| `/finalize` | Tally the Book of the Year survey and announce results (or tiebreaks) |
+| `/finalize` | Tally the Book of the Year survey and announce results (or the «Книга года» second round) |
 
 New members joining the club chat get an automatic welcome message.
 

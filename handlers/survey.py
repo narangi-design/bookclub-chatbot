@@ -11,7 +11,6 @@ _FRONTEND_URL = os.getenv('FRONTEND_URL', '').rstrip('/')
 _TELEGRAM_CHAT_ID = os.getenv('TELEGRAM_CHAT_ID', '')
 
 _ERROR_TEXT = 'Не удалось получить данные опроса. Попробуй ещё раз или позови админа.'
-_CATEGORY_LABELS = {'favorite': 'Книга года', 'least_favorite': 'Антикнига года'}
 
 
 def _survey_link() -> str:
@@ -26,14 +25,13 @@ def _format_date(iso: str) -> str:
     return datetime.fromisoformat(iso).strftime('%d.%m.%Y')
 
 
-def _tiebreak_invite_text(categories: list[str], deadline_iso: str) -> str:
-    lines = ['⚖️ Ничья! Нужен второй тур:']
-    for category in categories:
-        label = _CATEGORY_LABELS.get(category, category)
-        lines.append(f'— «{label}»')
-    lines.append(f'\nГолосуем до {_format_date(deadline_iso)}')
-    lines.append(_survey_link())
-    return '\n'.join(lines)
+def _tiebreak_invite_text(deadline_iso: str) -> str:
+    # Only «Книга года» ever goes to a second round — tied anti-books share the place
+    return (
+        f'⚖️ Ничья за «Книгу года»! Нужен второй тур\n\n'
+        f'Голосуем до {_format_date(deadline_iso)}\n'
+        f'{_survey_link()}'
+    )
 
 
 async def surveyStart(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
@@ -64,19 +62,16 @@ async def finalizeSurvey(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
 
     status = result['status']
 
-    if status == 'pending_tiebreaks':
+    if status == 'pending_tiebreak':
         try:
-            tiebreaks = await api_client.get_survey_tiebreaks()
+            tiebreak = await api_client.get_survey_tiebreak()
         except Exception:
             await update.message.reply_text(_ERROR_TEXT)
             return
-        unresolved = [tb for tb in tiebreaks if not tb['resolved'] and tb['category'] in result['unresolved_categories']]
-        if unresolved:
-            await update.message.reply_text(_tiebreak_invite_text(
-                [tb['category'] for tb in unresolved], unresolved[0]['deadline'],
-            ))
+        if tiebreak and not tiebreak['resolved']:
+            await update.message.reply_text(_tiebreak_invite_text(tiebreak['deadline']))
         else:
-            await update.message.reply_text('Есть незакрытый тай-брейк — дождись его дедлайна и запусти close_tiebreak.py.')
+            await update.message.reply_text('Второй тур ещё не закрыт — дождись его дедлайна и запусти close_tiebreak.py.')
         return
 
     if status == 'already_closed':
@@ -84,8 +79,8 @@ async def finalizeSurvey(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
         return
 
     # status == 'finalized' — just computed for the first time by this call.
-    if result['tiebreak_categories_opened']:
-        await update.message.reply_text(_tiebreak_invite_text(result['tiebreak_categories_opened'], result['tiebreak_deadline']))
+    if result['tiebreak_opened']:
+        await update.message.reply_text(_tiebreak_invite_text(result['tiebreak_deadline']))
         return
 
     await update.message.reply_text(f'🎉 Итоги премии подведены!\n\n{_results_link()}')

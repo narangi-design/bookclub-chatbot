@@ -245,8 +245,9 @@ async def get_survey_meta() -> dict:
     return response.json()
 
 
-async def get_survey_tiebreaks() -> list[dict]:
-    response = await asyncio.to_thread(httpx.get, f'{_API_URL}/api/survey/tiebreaks', timeout=_TIMEOUT)
+async def get_survey_tiebreak() -> dict | None:
+    """The year's «Книга года» second round, or None if there isn't one."""
+    response = await asyncio.to_thread(httpx.get, f'{_API_URL}/api/survey/tiebreak', timeout=_TIMEOUT)
     response.raise_for_status()
     return response.json()
 
