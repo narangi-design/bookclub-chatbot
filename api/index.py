@@ -23,6 +23,11 @@ from handlers.survey import surveyStart, finalizeSurvey, announceDeadlineWhenRea
 from handlers.welcome import welcomeNewMembers
 from handlers.search import searchBooks
 from handlers.recommendations import addRecommendation
+from handlers.meetings import (
+    scheduleMeeting, answerMeetingQuestion, confirmMeetingCallback, cancelMeetingDraftCallback,
+    restoreMeetingReminder,
+    MEETING_OK, MEETING_NO,
+)
 
 
 def _build_app() -> Application:
@@ -57,6 +62,11 @@ def _build_app() -> Application:
     tg_app.add_handler(CommandHandler('my_books', myBooks))
     tg_app.add_handler(CommandHandler('search', searchBooks))
     tg_app.add_handler(CommandHandler('recommend', addRecommendation))
+    tg_app.add_handler(CommandHandler('meeting', scheduleMeeting))
+    tg_app.add_handler(CallbackQueryHandler(confirmMeetingCallback, pattern=f'^{MEETING_OK}:'))
+    tg_app.add_handler(CallbackQueryHandler(cancelMeetingDraftCallback, pattern=f'^{MEETING_NO}$'))
+    # Text replies — the handler itself ignores anything that isn't a reply to its /meeting question
+    tg_app.add_handler(MessageHandler(filters.TEXT & filters.REPLY & ~filters.COMMAND, answerMeetingQuestion))
     tg_app.add_handler(CommandHandler('create_poll', createPoll))
     tg_app.add_handler(CommandHandler('create_poll_test', createPollTest))
     tg_app.add_handler(CommandHandler('results', pollResults))
@@ -70,6 +80,10 @@ _tg_app = _build_app()
 
 app = FastAPI()
 
+# asyncio keeps only weak references to tasks — hold the startup background
+# tasks here so they can't be garbage-collected mid-sleep.
+_background_tasks: set[asyncio.Task] = set()
+
 
 @app.on_event('startup')
 async def _on_startup():
@@ -77,7 +91,10 @@ async def _on_startup():
     # deadline-watch task below can send a message through _tg_app.bot even
     # if no Telegram update arrives before SURVEY_DEADLINE.
     await _tg_app.initialize()
-    asyncio.create_task(announceDeadlineWhenReached(_tg_app.bot))
+    for coro in (announceDeadlineWhenReached(_tg_app.bot), restoreMeetingReminder(_tg_app.bot)):
+        task = asyncio.create_task(coro)
+        _background_tasks.add(task)
+        task.add_done_callback(_background_tasks.discard)
 
 
 @app.post('/')
