@@ -85,9 +85,12 @@ async def addBook(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             f'Автор: {author_name}\n\n'
             f'Удачи на голосовании. 😈'
         )
-        await _send_cover_options(update.message, book_id)
     except Exception:
         await update.message.reply_text('Не удалось добавить книгу. Попробуй ещё раз.')
+        return
+
+    if not await _send_cover_options(update.message, book_id):
+        await _offer_cover_upload(update.message, context, book_id, f'«{title}»')
 
 
 def _book_label(book: dict) -> str:
@@ -335,17 +338,21 @@ async def pickCoverCallback(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     await query.edit_message_text('Ищу обложки...')
     found = await _send_cover_options(query.message, book_id)
     if not found:
-        sent = await query.message.reply_text(
-            f'Не получилось найти обложку для книги {book_title}. 🥺\n'
-            f'Может, сами закинем? Скинь картинку в ответ на это сообщение.',
-            reply_markup=InlineKeyboardMarkup([[
-                InlineKeyboardButton('Давай не сейчас', callback_data=COVER_UPLOAD_CANCEL)
-            ]]),
-        )
-        context.bot_data[f'pending_cover_{sent.message_id}'] = {
-            'book_id': book_id,
-            'book_title': book_title,
-        }
+        await _offer_cover_upload(query.message, context, book_id, book_title)
+
+
+async def _offer_cover_upload(message, context: ContextTypes.DEFAULT_TYPE, book_id: int, book_title: str) -> None:
+    sent = await message.reply_text(
+        f'Не получилось найти обложку для книги {book_title}. 🥺\n'
+        f'Может, сами закинем? Скинь картинку в ответ на это сообщение.',
+        reply_markup=InlineKeyboardMarkup([[
+            InlineKeyboardButton('Давай не сейчас', callback_data=COVER_UPLOAD_CANCEL)
+        ]]),
+    )
+    context.bot_data[f'pending_cover_{sent.message_id}'] = {
+        'book_id': book_id,
+        'book_title': book_title,
+    }
 
 
 async def coverCallback(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:

@@ -101,7 +101,7 @@ async def test_add_success_message_contains_user_name():
          patch('handlers.books.api_client.get_book_covers', return_value=[]):
         await addBook(update, make_add_context('Михаил Булгаков — Мастер и Маргарита'))
 
-    text = update.message.reply_text.call_args[0][0]
+    text = update.message.reply_text.call_args_list[0][0][0]
     assert 'Алёна' in text
 
 
@@ -115,9 +115,27 @@ async def test_add_success_message_contains_title_and_author():
          patch('handlers.books.api_client.get_book_covers', return_value=[]):
         await addBook(update, make_add_context('Михаил Булгаков — Мастер и Маргарита'))
 
-    text = update.message.reply_text.call_args[0][0]
+    text = update.message.reply_text.call_args_list[0][0][0]
     assert 'Мастер и Маргарита' in text
     assert 'Михаил Булгаков' in text
+
+
+@pytest.mark.asyncio
+async def test_add_no_covers_found_offers_upload():
+    """Если обложек не нашлось — бот говорит об этом и предлагает скинуть картинку."""
+    from handlers.books import addBook
+
+    update = make_add_update()
+    update.message.reply_text.return_value = MagicMock(message_id=77)
+    context = make_add_context('Филип Дик — Убик')
+    context.bot_data = {}
+    with patch('handlers.books.api_client.add_book', return_value={'ok': True, 'book_id': 5}), \
+         patch('handlers.books.api_client.get_book_covers', return_value=[]):
+        await addBook(update, context)
+
+    text = update.message.reply_text.call_args[0][0]
+    assert 'Не получилось найти обложку' in text
+    assert context.bot_data['pending_cover_77'] == {'book_id': 5, 'book_title': '«Убик»'}
 
 
 @pytest.mark.asyncio
