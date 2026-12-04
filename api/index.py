@@ -19,7 +19,7 @@ from handlers.books import (
     REMOVE, PICK_COVER, PICK_DISCUSSION, COVER_GOOGLE, COVER_LITRES, COVER_SKIP, COVER_UPLOAD_CANCEL,
 )
 from handlers.polls import createPoll, createPollTest, pollResults, secondRound
-from handlers.survey import surveyStart, finalizeSurvey, announceDeadlineWhenReached
+from handlers.survey import surveyStart, surveyRemind, finalizeSurvey, announceDeadlineWhenReached, remindBeforeDeadline
 from handlers.welcome import welcomeNewMembers
 from handlers.search import searchBooks
 from handlers.recommendations import addRecommendation
@@ -72,6 +72,7 @@ def _build_app() -> Application:
     tg_app.add_handler(CommandHandler('results', pollResults))
     tg_app.add_handler(CommandHandler('second_round', secondRound))
     tg_app.add_handler(CommandHandler('survey_start', surveyStart))
+    tg_app.add_handler(CommandHandler('survey_remind', surveyRemind))
     tg_app.add_handler(CommandHandler('finalize', finalizeSurvey))
     tg_app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, welcomeNewMembers))
     return tg_app
@@ -91,7 +92,7 @@ async def _on_startup():
     # deadline-watch task below can send a message through _tg_app.bot even
     # if no Telegram update arrives before SURVEY_DEADLINE.
     await _tg_app.initialize()
-    for coro in (announceDeadlineWhenReached(_tg_app.bot), restoreMeetingReminder(_tg_app.bot)):
+    for coro in (announceDeadlineWhenReached(_tg_app.bot), remindBeforeDeadline(_tg_app.bot), restoreMeetingReminder(_tg_app.bot)):
         task = asyncio.create_task(coro)
         _background_tasks.add(task)
         task.add_done_callback(_background_tasks.discard)

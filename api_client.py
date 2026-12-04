@@ -258,6 +258,15 @@ async def get_award_events() -> list[dict]:
     return response.json()
 
 
+async def open_survey() -> dict:
+    """Opens this year's survey (bot-secret endpoint, idempotent)."""
+    response = await asyncio.to_thread(
+        httpx.post, f'{_BOT_URL}/survey/open', headers=_HEADERS, timeout=_TIMEOUT
+    )
+    response.raise_for_status()
+    return response.json()
+
+
 async def finalize_survey() -> dict:
     """Triggers the same aggregation as finalize_survey.py's CLI, over HTTP —
     a bot-secret-protected endpoint so /finalize doesn't need shell access."""

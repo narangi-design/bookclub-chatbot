@@ -30,7 +30,8 @@ Part of the [Book Club](https://github.com/stars/narangi-design/lists/book-club)
 | `/discussion` | Attach a discussion recording to a book — reply to the video message |
 | `/search query` | Find a book by title or author (any status) |
 | `/recommend` | Save the replied-to message to the site's recommendations page |
-| `/survey_start` | Announce the Book of the Year survey |
+| `/survey_start` | Announce the Book of the Year survey (with its image) |
+| `/survey_remind` | Post the survey deadline reminder (also sent automatically 2 days before the deadline date) |
 | `/finalize` | Tally the Book of the Year survey and announce results (or the «Книга года» second round) |
 
 New members joining the club chat get an automatic welcome message.
@@ -93,7 +94,7 @@ api/index.py        # FastAPI app, handler registration
 handlers/
   books.py          # /add, /remove, /my_books, /cover, /discussion
   polls.py          # /create_poll, /results, /second_round
-  survey.py         # /survey_start, /finalize, deadline announcement
+  survey.py         # /survey_start, /survey_remind, /finalize, reminder + deadline announcements
   search.py         # /search
   recommendations.py # /recommend
   welcome.py        # greeting for new chat members
