@@ -100,6 +100,5 @@ handlers/
   welcome.py        # greeting for new chat members
   common.py         # /help, /hello, /myid
 api_client.py       # HTTP client for bookclub-api
-mock_db.py          # Mock data for /create_poll_test
 tests/              # pytest tests for handlers
 ```

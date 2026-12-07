@@ -330,11 +330,7 @@ only_read_books = [
     {"id": 203, "title": "Чемодан",        "author_id": 118, "added_by_member_id": 3, "added_at": "2022-04-10", "status": "removed", "country": None, "elected_poll_id": None, "elected_at": None,         "annotation": None, "discussion_url": None},
 ]
 
-# Пустой список книг
-empty_books: list = []
-
-
-# Кандидаты для опроса — структура, которую возвращает бэк (и mock_db)
+# Кандидаты для опроса — структура, которую возвращает бэк
 # {title, author_name, member_display_name} — готово к форматированию в боте
 poll_candidates = [
     {"id": 4,  "title": "Пикник на обочине",         "author_name": "Аркадий и Борис Стругацкие", "member_display_name": "Павел"},
@@ -342,26 +338,3 @@ poll_candidates = [
     {"id": 6,  "title": "Дюна",                       "author_name": "Фрэнк Герберт",              "member_display_name": "Павел"},
     {"id": 7,  "title": "Мастер и Маргарита",         "author_name": "Михаил Булгаков",            "member_display_name": "Алёна"},
 ]
-
-few_poll_candidates = [
-    {"id": 104, "title": "Пикник на обочине", "author_name": "Аркадий и Борис Стругацкие", "member_display_name": "Павел"},
-    {"id": 105, "title": "Дюна",              "author_name": "Фрэнк Герберт",              "member_display_name": "Павел"},
-]
-
-
-# --- Вспомогательные функции для тестов ---
-
-def get_author_by_id(author_id: int) -> dict | None:
-    return next((a for a in authors if a["id"] == author_id), None)
-
-def get_member_by_telegram_id(telegram_id: int) -> dict | None:
-    return next((m for m in members if m["telegram_id"] == telegram_id), None)
-
-def get_books_by_status(status: str) -> list:
-    return [b for b in books if b["status"] == status]
-
-def get_book_by_title(title: str) -> dict | None:
-    return next((b for b in books if b["title"].lower() == title.lower()), None)
-
-def author_name_exists(name: str) -> bool:
-    return any(a["name"].lower() == name.lower() for a in authors)

@@ -2,7 +2,6 @@ from datetime import date
 from telegram import Update
 from telegram.ext import ContextTypes
 
-import mock_db
 import api_client
 
 
@@ -30,15 +29,6 @@ def _format_book(book: dict) -> str:
 def _poll_options(books: list[dict]) -> list[str]:
     return [_format_book(book) for book in books]
 
-
-
-async def createPollTest(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    candidates = mock_db.get_poll_candidates(n=4)
-    if not candidates:
-        await update.message.reply_text('Нет книг для голосования.')
-        return
-    chat_title = update.effective_chat.title or 'клуб'
-    await _send_poll(update, context, f'Выбираем следующую книгу, {chat_title}!', _poll_options(candidates))
 
 
 async def createPoll(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
