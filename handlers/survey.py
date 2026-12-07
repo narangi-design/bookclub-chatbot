@@ -1,4 +1,5 @@
 import asyncio
+import functools
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -78,7 +79,7 @@ def _tiebreak_invite_text(deadline_iso: str) -> str:
 
 
 _ADMIN_STATUSES = ('administrator', 'creator')
-_NOT_ADMIN_TEXT = 'Открыть премию могут только админы чата клуба.'
+_NOT_ADMIN_TEXT = 'Управлять премией могут только админы чата клуба.'
 
 
 async def _is_club_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
@@ -93,13 +94,23 @@ async def _is_club_admin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
     return member.status in _ADMIN_STATUSES
 
 
+def _admin_only(handler):
+    """The award's commands (/survey_start, /survey_remind, /finalize) all post
+    to the club or change the survey's state — club admins only."""
+    @functools.wraps(handler)
+    async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        if not await _is_club_admin(update, context):
+            await update.message.reply_text(_NOT_ADMIN_TEXT)
+            return
+        await handler(update, context)
+    return wrapper
+
+
+@_admin_only
 async def surveyStart(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """/survey_start — club admins only: opens this year's survey (until then
     the site shows a "coming soon" stub and the api takes no answers), then
     posts the announcement with its image where the command was sent."""
-    if not await _is_club_admin(update, context):
-        await update.message.reply_text(_NOT_ADMIN_TEXT)
-        return
     try:
         await api_client.open_survey()
         meta = await api_client.get_survey_meta()
@@ -111,6 +122,7 @@ async def surveyStart(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         await update.message.reply_photo(photo=photo, caption=_start_text(meta))
 
 
+@_admin_only
 async def surveyRemind(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
     """/survey_remind — the deadline reminder, by hand (it also goes out on its own,
     see remindBeforeDeadline)."""
@@ -123,6 +135,7 @@ async def surveyRemind(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
         await update.message.reply_photo(photo=photo, caption=_remind_text(meta))
 
 
+@_admin_only
 async def finalizeSurvey(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
     """/finalize — triggers the same aggregation as running finalize_survey.py
     by hand (via POST /api/bot/survey/finalize), then announces the outcome.
@@ -134,6 +147,13 @@ async def finalizeSurvey(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
         return
 
     status = result['status']
+
+    if status == 'still_open':
+        await update.message.reply_text(
+            f'Приём ответов ещё идёт — до {_format_day(result["deadline"])} включительно. '
+            f'Итоги можно подвести после.'
+        )
+        return
 
     if status == 'pending_tiebreak':
         try:

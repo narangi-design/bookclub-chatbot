@@ -14,6 +14,12 @@ META_MSK = {**META, 'deadline': '2027-01-08T23:59:59+03:00'}
 # /survey_start
 # ---------------------------------------------------------------------------
 
+@pytest.fixture(autouse=True)
+def _club_chat():
+    with patch('handlers.survey._TELEGRAM_CHAT_ID', '-100123456'):
+        yield
+
+
 def _admin_context(status='administrator'):
     context = make_context()
     context.bot.get_chat_member = AsyncMock(return_value=MagicMock(status=status))
@@ -54,7 +60,7 @@ async def test_survey_remind_sends_image_with_deadline_and_link():
     update = make_poll_update()
     update.message.reply_photo = AsyncMock()
     with patch('handlers.survey.api_client.get_survey_meta', return_value=META_MSK):
-        await surveyRemind(update, make_context())
+        await surveyRemind(update, _admin_context())
     kwargs = update.message.reply_photo.call_args.kwargs
     assert kwargs['photo'].name.endswith('survey-remind.png')
     assert 'три дня' in kwargs['caption']
@@ -88,11 +94,36 @@ async def test_survey_start_api_error():
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('command', ['finalizeSurvey', 'surveyRemind'])
+async def test_award_commands_refuse_non_admins(command):
+    import handlers.survey as survey
+    update = make_poll_update()
+    with patch('handlers.survey.api_client.finalize_survey', new_callable=AsyncMock) as finalize, \
+         patch('handlers.survey.api_client.get_survey_meta', new_callable=AsyncMock) as meta:
+        await getattr(survey, command)(update, _admin_context(status='member'))
+    finalize.assert_not_awaited()
+    meta.assert_not_awaited()
+    assert 'админы' in update.message.reply_text.call_args[0][0]
+
+
+@pytest.mark.asyncio
+async def test_finalize_before_deadline_says_answers_still_open():
+    from handlers.survey import finalizeSurvey
+    update = make_poll_update()
+    result = {'status': 'still_open', 'deadline': '2027-01-08T23:59:59+03:00'}
+    with patch('handlers.survey.api_client.finalize_survey', return_value=result):
+        await finalizeSurvey(update, _admin_context())
+    text = update.message.reply_text.call_args[0][0]
+    assert 'до 8 января' in text
+    assert 'подведены' not in text
+
+
+@pytest.mark.asyncio
 async def test_finalize_api_error():
     from handlers.survey import finalizeSurvey
     update = make_poll_update()
     with patch('handlers.survey.api_client.finalize_survey', side_effect=Exception('timeout')):
-        await finalizeSurvey(update, make_context())
+        await finalizeSurvey(update, _admin_context())
     text = update.message.reply_text.call_args[0][0]
     assert 'Не удалось' in text
 
@@ -103,7 +134,7 @@ async def test_finalize_no_ties_announces_results():
     update = make_poll_update()
     result = {'status': 'finalized', 'total_voters': 15, 'books_counted': 10, 'tiebreak_opened': False, 'tiebreak_deadline': None}
     with patch('handlers.survey.api_client.finalize_survey', return_value=result):
-        await finalizeSurvey(update, make_context())
+        await finalizeSurvey(update, _admin_context())
     text = update.message.reply_text.call_args[0][0]
     assert 'подведены' in text
     assert '/survey/results' in text
@@ -118,7 +149,7 @@ async def test_finalize_tie_invites_second_round():
         'tiebreak_opened': True, 'tiebreak_deadline': '2027-01-12T23:59:59+00:00',
     }
     with patch('handlers.survey.api_client.finalize_survey', return_value=result):
-        await finalizeSurvey(update, make_context())
+        await finalizeSurvey(update, _admin_context())
     text = update.message.reply_text.call_args[0][0]
     assert 'Книгу года' in text
     assert '12.01.2027' in text
@@ -132,7 +163,7 @@ async def test_finalize_already_closed_announces_results():
     from handlers.survey import finalizeSurvey
     update = make_poll_update()
     with patch('handlers.survey.api_client.finalize_survey', return_value={'status': 'already_closed'}):
-        await finalizeSurvey(update, make_context())
+        await finalizeSurvey(update, _admin_context())
     text = update.message.reply_text.call_args[0][0]
     assert 'подведены' in text
     assert '/survey/results' in text
@@ -147,7 +178,7 @@ async def test_finalize_pending_tiebreak_reinvites():
     tiebreak = {'deadline': '2027-01-12T23:59:59+00:00', 'candidate_book_ids': [4, 6], 'resolved': False}
     with patch('handlers.survey.api_client.finalize_survey', return_value=result), \
          patch('handlers.survey.api_client.get_survey_tiebreak', return_value=tiebreak):
-        await finalizeSurvey(update, make_context())
+        await finalizeSurvey(update, _admin_context())
     text = update.message.reply_text.call_args[0][0]
     assert 'Книгу года' in text
     assert '12.01.2027' in text
@@ -160,7 +191,7 @@ async def test_finalize_pending_tiebreak_fetch_error():
     result = {'status': 'pending_tiebreak'}
     with patch('handlers.survey.api_client.finalize_survey', return_value=result), \
          patch('handlers.survey.api_client.get_survey_tiebreak', side_effect=Exception('timeout')):
-        await finalizeSurvey(update, make_context())
+        await finalizeSurvey(update, _admin_context())
     text = update.message.reply_text.call_args[0][0]
     assert 'Не удалось' in text
 
