@@ -129,6 +129,13 @@ async def get_club_status() -> dict:
     return await _call('GET', '/club-status', bot=False)
 
 
+async def save_meeting(starts_at: str, chat_id: int, message_id: int) -> dict:
+    """A confirmed /meeting announcement, so the app knows the next meeting."""
+    return await _call('POST', '/meetings', json={
+        'starts_at': starts_at, 'chat_id': chat_id, 'message_id': message_id,
+    })
+
+
 # --- the Book of the Year survey ---
 
 async def get_survey_meta() -> dict:

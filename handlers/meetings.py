@@ -3,7 +3,9 @@ with notification) and reminds REMINDER_LEAD_MINUTES before the start —
 unless it was announced less than NO_REMINDER_WITHIN_MINUTES ahead, when the
 announcement itself is fresh enough.
 
-Nothing is stored server-side — the pinned announcement *is* the state:
+The pinned announcement *is* the bot's state (the api only gets a copy of
+each confirmed announcement, POST /api/bot/meetings, for the Mini App's
+«Встреча» row — the bot never reads it back):
 - rescheduling = a new /meeting; the bot finds its previous announcement as
   the chat's pinned message, unpins it and says "перенесено";
 - the reminder is an in-process asyncio task, and on startup
@@ -309,6 +311,12 @@ async def confirmMeetingCallback(update: Update, context: ContextTypes.DEFAULT_T
         pinned = False
 
     _arm_reminder(bot, chat_id, sent.message_id, starts_at, now, book_line)
+
+    try:
+        # The app's «Встреча» row reads this; the chat announcement works without it
+        await api_client.save_meeting(starts_at.isoformat(), chat_id, sent.message_id)
+    except Exception:
+        logger.warning('saving the meeting to the api failed', exc_info=True)
 
     if pinned and chat_id == here:
         # The pinned announcement right below says it all — drop the draft

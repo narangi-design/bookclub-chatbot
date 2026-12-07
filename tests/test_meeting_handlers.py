@@ -80,6 +80,13 @@ def env(monkeypatch):
     monkeypatch.setattr(mt, '_ZOOM_URL', ZOOM)
 
 
+@pytest.fixture(autouse=True)
+def saved():
+    """Never let a test reach the real api (on this host it's prod)."""
+    with patch('handlers.meetings.api_client.save_meeting', AsyncMock()) as save:
+        yield save
+
+
 @pytest.fixture
 def armed():
     """Capture _arm_reminder calls instead of starting real sleeping tasks."""
@@ -247,6 +254,30 @@ class TestConfirmMeeting:
         assert args[:4] == (bot, CHAT_ID, 555, starts_at) and args[5] == BOOK_LINE
         assert abs((args[4] - datetime.now(timezone.utc)).total_seconds()) < 5
         query.delete_message.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_meeting_saved_to_api(self, armed, saved):
+        starts_at = future()
+        update, query = make_query(starts_at)
+        await mt.confirmMeetingCallback(update, make_context(bot=make_bot()))
+        saved.assert_awaited_once_with(starts_at.isoformat(), CHAT_ID, 555)
+
+    @pytest.mark.asyncio
+    async def test_api_failure_does_not_spoil_the_announcement(self, armed, saved):
+        saved.side_effect = Exception('api down')
+        update, query = make_query(future())
+        bot = make_bot()
+        await mt.confirmMeetingCallback(update, make_context(bot=bot))
+        bot.pin_chat_message.assert_awaited_once()
+        query.delete_message.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_failed_announcement_is_not_saved(self, armed, saved):
+        update, query = make_query(future())
+        bot = make_bot()
+        bot.send_message.side_effect = Exception
+        await mt.confirmMeetingCallback(update, make_context(bot=bot))
+        saved.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_reschedule_unpins_old_and_says_so(self, armed):
