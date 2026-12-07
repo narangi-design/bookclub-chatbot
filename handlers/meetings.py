@@ -76,13 +76,11 @@ def _club_chat_id(fallback: int) -> int:
     return int(_TELEGRAM_CHAT_ID) if _TELEGRAM_CHAT_ID else fallback
 
 
-def _current_book_line(books: list[dict], authors: list[dict]) -> str | None:
-    """The most recently elected book — the one the meeting is about."""
-    elected = [b for b in books if b.get('status') == 'read' and b.get('elected_at')]
-    if not elected:
+def _current_book_line(book: dict | None) -> str | None:
+    """The current book (api's /api/club-status) — the one the meeting is about."""
+    if not book:
         return None
-    book = max(elected, key=lambda b: (b['elected_at'], b['id']))
-    author = next((a['name'] for a in authors if a['id'] == book.get('author_id')), None)
+    author = book.get('author_name')
     return f'📖 «{book["title"]}» — {author}' if author else f'📖 «{book["title"]}»'
 
 
@@ -208,8 +206,7 @@ async def _propose(msg, parts: Parts) -> None:
         return
 
     try:
-        books, authors = await asyncio.gather(api_client.get_books(), api_client.get_authors())
-        book_line = _current_book_line(books, authors)
+        book_line = _current_book_line((await api_client.get_club_status())['current_book'])
     except Exception:
         # The book is a nice-to-have — announce without it
         logger.warning('fetching current book for /meeting failed', exc_info=True)

@@ -1,8 +1,6 @@
 import html
 import logging
 import os
-from datetime import date, timedelta
-
 from telegram import Update
 from telegram.constants import ParseMode
 from telegram.ext import ContextTypes
@@ -19,50 +17,21 @@ _TELEGRAM_CHAT_ID = os.getenv('TELEGRAM_CHAT_ID', '')
 _CHOOSING_LINE = '🗳 Сейчас клуб выбирает, что читать дальше! Смотри последние закрепы, чтобы найти голосование'
 
 
-def _is_poll_running(poll: dict, today: date) -> bool:
-    # Голосование открыто ровно сутки (open_period в handlers/polls.py), но
-    # в базе есть только дата создания, без времени — так что «сутки не
-    # прошли» ≈ создано сегодня или вчера и итоги ещё не подведены.
-    if poll.get('winner_book_id'):
-        return False
-    return date.fromisoformat(str(poll['date'])[:10]) >= today - timedelta(days=1)
-
-
-def _club_status(books: list[dict], polls: list[dict], today: date) -> tuple[str, dict | None] | None:
-    # Текущая = последняя выбранная, если после неё ещё не запускали новое
-    # голосование. Сравниваем по id голосования, а не по дате: polls.date —
-    # это DATE, и новое голосование в тот же день по дате не отличить.
-    # Возвращает ('reading', книга), ('choosing', None) или None, если
-    # сказать нечего (новое голосование было, но уже закончилось).
-    elected = [b for b in books if b.get('status') == 'read' and b.get('elected_poll_id')]
-    last_poll_id = max((b['elected_poll_id'] for b in elected), default=0)
-    newer = [p for p in polls if p['id'] > last_poll_id]
-    if any(_is_poll_running(p, today) for p in newer):
-        return 'choosing', None
-    if newer or not elected:
-        return None
-    return 'reading', max(elected, key=lambda b: b['elected_poll_id'])
-
-
 async def _club_status_line() -> str | None:
     # Приветствие важнее инфы о книге — если API лежит, просто пропускаем строку.
     try:
-        books = await api_client.get_books()
-        polls = await api_client.get_polls()
-        status = _club_status(books, polls, date.today())
-        if not status:
-            return None
-        kind, book = status
-        if kind == 'choosing':
-            return _CHOOSING_LINE
-        authors = await api_client.get_authors() if book.get('author_id') else []
+        status = await api_client.get_club_status()
     except Exception:
         logger.warning('Failed to fetch club status for welcome message', exc_info=True)
         return None
+    if status['state'] == 'choosing':
+        return _CHOOSING_LINE
+    book = status['current_book']
+    if status['state'] != 'reading' or not book:
+        return None
     title = html.escape(book['title'])
-    author = next((a['name'] for a in authors if a['id'] == book['author_id']), None)
-    if author:
-        return f'📖 Сейчас клуб читает: «{title}», {html.escape(author)}'
+    if book.get('author_name'):
+        return f'📖 Сейчас клуб читает: «{title}», {html.escape(book["author_name"])}'
     return f'📖 Сейчас клуб читает: «{title}»'
 
 

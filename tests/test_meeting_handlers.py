@@ -10,12 +10,10 @@ from handlers.meeting_time import format_meeting_time
 CHAT_ID = -1001234
 BOT_ID = 4242
 ZOOM = 'https://zoom.us/j/42?pwd=x'
-BOOKS = [
-    {'id': 1, 'title': 'Старая', 'author_id': 1, 'status': 'read', 'elected_at': '2026-10-01'},
-    {'id': 2, 'title': 'Мастер и Маргарита', 'author_id': 1, 'status': 'read', 'elected_at': '2026-11-20'},
-    {'id': 3, 'title': 'Ещё не', 'author_id': 1, 'status': 'to_read', 'elected_at': None},
-]
-AUTHORS = [{'id': 1, 'name': 'Михаил Булгаков'}]
+CLUB_STATUS = {
+    'current_book': {'id': 2, 'title': 'Мастер и Маргарита', 'author_id': 1, 'author_name': 'Михаил Булгаков'},
+    'state': 'reading',
+}
 BOOK_LINE = '📖 «Мастер и Маргарита» — Михаил Булгаков'
 
 
@@ -107,8 +105,7 @@ def last_reply(update):
 
 @pytest.fixture
 def library():
-    with patch('handlers.meetings.api_client.get_books', AsyncMock(return_value=BOOKS)), \
-         patch('handlers.meetings.api_client.get_authors', AsyncMock(return_value=AUTHORS)):
+    with patch('handlers.meetings.api_client.get_club_status', AsyncMock(return_value=CLUB_STATUS)):
         yield
 
 
@@ -125,9 +122,9 @@ class TestScheduleMeeting:
     @pytest.mark.asyncio
     async def test_missing_time_shows_understood_date(self):
         update = make_update()
-        with patch('handlers.meetings.api_client.get_books', AsyncMock()) as get_books:
+        with patch('handlers.meetings.api_client.get_club_status', AsyncMock()) as get_club_status:
             await mt.scheduleMeeting(update, make_context(['в', 'субботу']))
-        get_books.assert_not_called()
+        get_club_status.assert_not_called()
         text = last_reply(update)
         assert text.startswith('🤔 Не хватает времени.')
         assert '🗓 Дата: суббота, ' in text and '🕖 Время: —' in text
@@ -140,7 +137,7 @@ class TestScheduleMeeting:
         assert '🗓 Дата: 31.02 ❌' in text and '🕖 Время: 19:00' in text
 
     @pytest.mark.asyncio
-    async def test_reply_asks_for_confirmation_with_latest_elected_book(self, library):
+    async def test_reply_asks_for_confirmation_with_current_book(self, library):
         update = make_update(reply=make_message(text='Собираемся в субботу в 19:00!'))
         await mt.scheduleMeeting(update, make_context())
         text = last_reply(update)
@@ -160,8 +157,7 @@ class TestScheduleMeeting:
     @pytest.mark.asyncio
     async def test_args_override_reply_and_book_failure_is_tolerated(self):
         update = make_update(reply=make_message(text='в субботу в 19:00'))
-        with patch('handlers.meetings.api_client.get_books', AsyncMock(side_effect=Exception)), \
-             patch('handlers.meetings.api_client.get_authors', AsyncMock(return_value=AUTHORS)):
+        with patch('handlers.meetings.api_client.get_club_status', AsyncMock(side_effect=Exception)):
             await mt.scheduleMeeting(update, make_context(['в', 'воскресенье', 'в', '20:00']))
         text = last_reply(update)
         assert 'воскресенье' in text and '20:00' in text

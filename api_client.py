@@ -221,20 +221,10 @@ async def remove_book(book_id: int) -> bool:
 # The functions below hit public endpoints directly under _API_URL
 # (not _BOT_URL) — no x-bot-secret needed, same data the frontend reads.
 
-async def get_books() -> list[dict]:
-    response = await asyncio.to_thread(httpx.get, f'{_API_URL}/api/books', timeout=_TIMEOUT)
-    response.raise_for_status()
-    return response.json()
-
-
-async def get_polls() -> list[dict]:
-    response = await asyncio.to_thread(httpx.get, f'{_API_URL}/api/polls', timeout=_TIMEOUT)
-    response.raise_for_status()
-    return response.json()
-
-
-async def get_authors() -> list[dict]:
-    response = await asyncio.to_thread(httpx.get, f'{_API_URL}/api/authors', timeout=_TIMEOUT)
+async def get_club_status() -> dict:
+    """{'current_book': {id, title, author_id, author_name, ...} | None,
+    'state': 'reading' | 'choosing' | 'unknown'} — the api's one definition."""
+    response = await asyncio.to_thread(httpx.get, f'{_API_URL}/api/club-status', timeout=_TIMEOUT)
     response.raise_for_status()
     return response.json()
 
