@@ -6,6 +6,7 @@ from telegram.constants import ParseMode
 from telegram.ext import ContextTypes
 
 import api_client
+from handlers.common import book_label
 
 logger = logging.getLogger(__name__)
 
@@ -29,10 +30,7 @@ async def _club_status_line() -> str | None:
     book = status['current_book']
     if status['state'] != 'reading' or not book:
         return None
-    title = html.escape(book['title'])
-    if book.get('author_name'):
-        return f'📖 Сейчас клуб читает: «{title}», {html.escape(book["author_name"])}'
-    return f'📖 Сейчас клуб читает: «{title}»'
+    return f'📖 Сейчас клуб читает: {book_label(book, as_html=True)}'
 
 
 async def welcomeNewMembers(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:

@@ -170,30 +170,41 @@ async def test_finalize_already_closed_announces_results():
 
 
 @pytest.mark.asyncio
-async def test_finalize_pending_tiebreak_reinvites():
+async def test_finalize_pending_tiebreak_says_when_to_come_back():
     # Called again while the second round from an earlier /finalize is still open.
     from handlers.survey import finalizeSurvey
     update = make_poll_update()
-    result = {'status': 'pending_tiebreak'}
-    tiebreak = {'deadline': '2027-01-12T23:59:59+00:00', 'candidate_book_ids': [4, 6], 'resolved': False}
-    with patch('handlers.survey.api_client.finalize_survey', return_value=result), \
-         patch('handlers.survey.api_client.get_survey_tiebreak', return_value=tiebreak):
+    result = {'status': 'pending_tiebreak', 'tiebreak_deadline': '2027-01-12T23:59:59+00:00'}
+    with patch('handlers.survey.api_client.finalize_survey', return_value=result):
         await finalizeSurvey(update, _admin_context())
     text = update.message.reply_text.call_args[0][0]
-    assert 'Книгу года' in text
+    assert 'Второй тур' in text
     assert '12.01.2027' in text
+    assert '/finalize' in text
 
 
 @pytest.mark.asyncio
-async def test_finalize_pending_tiebreak_fetch_error():
+async def test_finalize_closes_second_round_and_announces_results():
     from handlers.survey import finalizeSurvey
     update = make_poll_update()
-    result = {'status': 'pending_tiebreak'}
-    with patch('handlers.survey.api_client.finalize_survey', return_value=result), \
-         patch('handlers.survey.api_client.get_survey_tiebreak', side_effect=Exception('timeout')):
+    with patch('handlers.survey.api_client.finalize_survey',
+               return_value={'status': 'tiebreak_closed', 'winner_book_id': 6}):
         await finalizeSurvey(update, _admin_context())
     text = update.message.reply_text.call_args[0][0]
-    assert 'Не удалось' in text
+    assert 'подведены' in text
+    assert '/survey/results' in text
+
+
+@pytest.mark.asyncio
+async def test_finalize_second_round_tied_again():
+    from handlers.survey import finalizeSurvey
+    update = make_poll_update()
+    with patch('handlers.survey.api_client.finalize_survey',
+               return_value={'status': 'tiebreak_tied', 'leader_book_ids': [4, 6]}):
+        await finalizeSurvey(update, _admin_context())
+    text = update.message.reply_text.call_args[0][0]
+    assert 'снова ничья' in text
+    assert 'подведены' not in text
 
 
 # ---------------------------------------------------------------------------
@@ -239,7 +250,7 @@ async def test_announce_deadline_sleeps_then_announces():
     meta = {**META, 'deadline': future_deadline}
     with patch('handlers.survey._TELEGRAM_CHAT_ID', '-100123'), \
          patch('handlers.survey.api_client.get_survey_meta', return_value=meta), \
-         patch('handlers.survey.asyncio.sleep', new_callable=AsyncMock) as mock_sleep:
+         patch('handlers.common.asyncio.sleep', new_callable=AsyncMock) as mock_sleep:
         await announceDeadlineWhenReached(bot)
     mock_sleep.assert_called_once()
     assert 0 < mock_sleep.call_args[0][0] <= 30
@@ -258,7 +269,7 @@ async def test_announce_deadline_unopened_survey_stays_quiet():
     meta = {**META, 'deadline': future_deadline, 'opened_at': None}
     with patch('handlers.survey._TELEGRAM_CHAT_ID', '-100123'), \
          patch('handlers.survey.api_client.get_survey_meta', return_value=meta), \
-         patch('handlers.survey.asyncio.sleep', new_callable=AsyncMock):
+         patch('handlers.common.asyncio.sleep', new_callable=AsyncMock):
         await announceDeadlineWhenReached(bot)
     bot.send_message.assert_not_called()
 
@@ -274,7 +285,7 @@ async def test_announce_deadline_already_past_at_startup_skips():
     meta = {**META, 'deadline': past_deadline, 'is_closed': False}
     with patch('handlers.survey._TELEGRAM_CHAT_ID', '-100123'), \
          patch('handlers.survey.api_client.get_survey_meta', return_value=meta), \
-         patch('handlers.survey.asyncio.sleep', new_callable=AsyncMock) as mock_sleep:
+         patch('handlers.common.asyncio.sleep', new_callable=AsyncMock) as mock_sleep:
         await announceDeadlineWhenReached(bot)
     mock_sleep.assert_not_called()
     bot.send_message.assert_not_called()

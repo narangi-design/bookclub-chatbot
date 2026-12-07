@@ -25,12 +25,13 @@ import asyncio
 import logging
 import os
 import re
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
 
 from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, ReplyParameters, Update
 from telegram.ext import ContextTypes
 
 import api_client
+from handlers.common import sleep_until
 from handlers.meeting_time import (
     Parts, ParseResult, extract, merge, resolve, parse_announced_time, format_day, format_meeting_time,
 )
@@ -117,8 +118,8 @@ async def _pinned_announcement(bot: Bot, chat_id: int):
 
 async def _send_reminder_at(bot: Bot, chat_id: int, announce_id: int, starts_at: datetime,
                             book_line: str | None) -> None:
-    delay = (starts_at - datetime.now(timezone.utc)).total_seconds() - REMINDER_LEAD_MINUTES * 60
-    await asyncio.sleep(max(delay, 0))
+    # _arm_reminder only arms it while that moment is still ahead
+    await sleep_until(starts_at - timedelta(minutes=REMINDER_LEAD_MINUTES))
     try:
         await bot.send_message(
             chat_id=chat_id,

@@ -6,6 +6,7 @@ from telegram.constants import ParseMode
 from telegram.ext import ContextTypes
 
 import api_client
+from handlers.common import book_label
 
 # Telegram caps a message at 4096 chars; ~3 lines per book keeps 15 well under it.
 MAX_RESULTS = 15
@@ -42,11 +43,7 @@ def _status_line(book: dict) -> str:
 
 
 def format_book(book: dict) -> str:
-    title = f'«{html.escape(book["title"])}»'
-    if book.get('author_name'):
-        title += f', {html.escape(book["author_name"])}'
-
-    lines = [title, _status_line(book)]
+    lines = [book_label(book, as_html=True), _status_line(book)]
 
     added = []
     if name := _added_by(book):

@@ -3,6 +3,7 @@ from telegram import Update
 from telegram.ext import ContextTypes
 
 import api_client
+from handlers.common import book_label
 
 
 async def _send_poll(update: Update, context: ContextTypes.DEFAULT_TYPE, question: str, options: list[str], allows_multiple_answers: bool = True):
@@ -19,9 +20,7 @@ async def _send_poll(update: Update, context: ContextTypes.DEFAULT_TYPE, questio
 
 
 def _format_book(book: dict) -> str:
-    label = f'«{book["title"]}»'
-    if author := book.get("author_name"):
-        label += f", {author}"
+    label = book_label(book)
     if member := book.get("member_display_name"):
         label += f" — {member}"
     return label

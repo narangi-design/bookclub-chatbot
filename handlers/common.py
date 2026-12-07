@@ -1,5 +1,31 @@
+import asyncio
+import html
+from datetime import datetime, timezone
+
 from telegram import Update
 from telegram.ext import ContextTypes
+
+
+def book_label(book: dict, *, as_html: bool = False) -> str:
+    """«Название», Автор — how the bot names a book everywhere (lists,
+    buttons, poll options, search, welcome). as_html escapes it for
+    ParseMode.HTML messages."""
+    esc = html.escape if as_html else str
+    label = f'«{esc(book["title"])}»'
+    if book.get('author_name'):
+        label += f', {esc(book["author_name"])}'
+    return label
+
+
+async def sleep_until(when: datetime) -> bool:
+    """Sleeps until `when`; False (without sleeping) if it has already passed.
+    The bot's timers (survey reminder and deadline post, meeting reminder) are
+    plain asyncio tasks built on this — see survey.py for why not JobQueue."""
+    seconds = (when - datetime.now(timezone.utc)).total_seconds()
+    if seconds <= 0:
+        return False
+    await asyncio.sleep(seconds)
+    return True
 
 HELP_TEXT = (
     'Привет, я камень элитного книжного клуба! Управляю списком книг и выбором следующей книги для чтения.\n\n'

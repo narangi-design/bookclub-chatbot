@@ -68,7 +68,7 @@ python3 -m pytest
 ## Technical decisions
 
 ### Stateless cover callbacks
-Cover callback data encodes `source:book_id:ref_id`. The actual image URL is reconstructed client-side from these parts. This avoids storing URLs in the message or in server state.
+Cover callback data encodes `source:book_id:ref_id`. The api rebuilds the actual image URL from these parts (`PUT /api/bot/books/{id}/cover_ref`). This avoids storing URLs in the message or in server state, and keeps the URL formats in one place.
 
 ### Discussion URL from message text
 The discussion URL is stored in the bot message text itself (as the last line). The callback handler reads it back from there. No session state needed.

@@ -1,11 +1,11 @@
 import asyncio
 import logging
 import re
-import httpx
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup, InputMediaPhoto
 from telegram.ext import ContextTypes
 
 import api_client
+from handlers.common import book_label
 
 logger = logging.getLogger(__name__)
 
@@ -14,30 +14,12 @@ logger = logging.getLogger(__name__)
 MAX_MEDIA_GROUP_SIZE = 10
 
 
-async def _fetch_bytes(url: str) -> bytes | None:
-    try:
-        r = await asyncio.to_thread(httpx.get, url, timeout=10, follow_redirects=True)
-        if r.status_code == 200:
-            return r.content
-        logger.warning('Cover fetch %s returned status %s', url, r.status_code)
-        return None
-    except Exception:
-        logger.warning('Cover fetch %s failed', url, exc_info=True)
-        return None
-
+# The api's cover sources (cover_search.COVER_*), first part of a picker's callback_data
 COVER_GOOGLE = 'cover_g'
 COVER_LITRES = 'cover_l'
 COVER_SKIP = 'cover_skip'
 COVER_UPLOAD_CANCEL = 'cover_upload_cancel'
 REMOVE = 'remove'
-
-
-def _url_from_callback(source: str, ref_id: str) -> str | None:
-    if source == COVER_GOOGLE:
-        return f'https://books.google.com/books/content?id={ref_id}&printsec=frontcover&img=1&zoom=0&source=gbs_api'
-    if source == COVER_LITRES:
-        return f'https://www.litres.ru/pub/c/cover/{ref_id}.jpg'
-    return None
 
 HELP_TEXT = (
     'Пиши /add, пробел и что-то из этого:\n'
@@ -93,11 +75,6 @@ async def addBook(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await _offer_cover_upload(update.message, context, book_id, f'«{title}»')
 
 
-def _book_label(book: dict) -> str:
-    author = f', {book["author_name"]}' if book.get('author_name') else ''
-    return f'«{book["title"]}»{author}'
-
-
 def _label_from_keyboard(query, callback_data: str) -> str | None:
     if not query.message.reply_markup:
         return None
@@ -135,7 +112,7 @@ async def removeBook(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
             my_books = []
 
         if my_books:
-            book_list = '\n'.join(_book_label(b) for b in my_books)
+            book_list = '\n'.join(book_label(b) for b in my_books)
             text = (
                 'Кажется, в списке нет такой книги.\n'
                 'На всякий случай вот список книг, предложенных тобой:\n'
@@ -147,7 +124,7 @@ async def removeBook(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         return
 
     buttons = [
-        [InlineKeyboardButton(_book_label(b), callback_data=f'remove:{b["id"]}')]
+        [InlineKeyboardButton(book_label(b), callback_data=f'remove:{b["id"]}')]
         for b in matches
     ]
     buttons.append([InlineKeyboardButton('❌ Отмена', callback_data='remove:cancel')])
@@ -174,11 +151,11 @@ async def myBooks(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
     if len(books) == 1:
         await update.message.reply_text(
-            f'От тебя только одна книга в предложке: {_book_label(books[0])}.\n\n{ps}'
+            f'От тебя только одна книга в предложке: {book_label(books[0])}.\n\n{ps}'
         )
         return
 
-    book_list = '\n'.join(_book_label(b) for b in books)
+    book_list = '\n'.join(book_label(b) for b in books)
     await update.message.reply_text(
         f'Вот список книг, предложенных тобой для чтения:\n{book_list}\n\n{ps}'
     )
@@ -203,7 +180,7 @@ async def _send_cover_options(message, book_id: int) -> bool:
     # Concurrent, not sequential — 10 sequential fetches at ~1-2s each
     # (litres.ru's anti-bot layer adds real per-request latency) used to
     # mean a 10-20s wait; in parallel it's bounded by the slowest one.
-    fetched = await asyncio.gather(*(_fetch_bytes(c['url']) for c in found))
+    fetched = await asyncio.gather(*(api_client.fetch_image(c['url']) for c in found))
     photos = [(img, c) for img, c in zip(fetched, found) if img]
     if not photos:
         return False
@@ -259,7 +236,7 @@ async def addDiscussion(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         if not books:
             await update.message.reply_text('Все недавно прочитанные книги уже с записью заседания 🎉')
             return
-        book_list = '\n'.join(f'· {_book_label(b)}' for b in books)
+        book_list = '\n'.join(f'· {book_label(b)}' for b in books)
         await update.message.reply_text(
             f'Реплайни на сообщение с записью заседания.\n\n'
             f'Книги без записи:\n{book_list}'
@@ -281,7 +258,7 @@ async def addDiscussion(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         return
 
     buttons = [
-        [InlineKeyboardButton(_book_label(b), callback_data=f'{PICK_DISCUSSION}:{b["id"]}')]
+        [InlineKeyboardButton(book_label(b), callback_data=f'{PICK_DISCUSSION}:{b["id"]}')]
         for b in books
     ]
     buttons.append([InlineKeyboardButton('❌ Отмена', callback_data=f'{PICK_DISCUSSION}:cancel')])
@@ -324,7 +301,7 @@ async def addCover(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return
 
     buttons = [
-        [InlineKeyboardButton(_book_label(b), callback_data=f'{PICK_COVER}:{b["id"]}')]
+        [InlineKeyboardButton(book_label(b), callback_data=f'{PICK_COVER}:{b["id"]}')]
         for b in books
     ]
     await update.message.reply_text('Выбери книгу для добавления обложки:', reply_markup=InlineKeyboardMarkup(buttons))
@@ -355,43 +332,34 @@ async def _offer_cover_upload(message, context: ContextTypes.DEFAULT_TYPE, book_
     }
 
 
+async def _say_on(query, text: str) -> None:
+    """Replace the picker's message with `text` — a text message gets edited,
+    a single photo gets its caption edited, anything else gets a reply."""
+    try:
+        await query.edit_message_text(text)
+    except Exception:
+        try:
+            await query.edit_message_caption(text)
+        except Exception:
+            await query.message.reply_text(text)
+
+
 async def coverCallback(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
     query = update.callback_query
     await query.answer()
 
-    parts = query.data.split(':', 2)
-    source = parts[0]
-
+    # '<source>:<book_id>:<ref_id>' or 'cover_skip:<book_id>' — the api rebuilds
+    # the image URL from (source, ref_id), see /books/{id}/cover_ref
+    source, book_id, ref_id = (query.data.split(':', 2) + [''])[:3]
     if source == COVER_SKIP:
-        try:
-            await query.edit_message_text('Без обложки, окей.')
-        except Exception:
-            try:
-                await query.edit_message_caption('Без обложки, окей.')
-            except Exception:
-                await query.message.reply_text('Без обложки, окей.')
+        await _say_on(query, 'Без обложки, окей.')
         return
-
-    _, book_id_str, ref_id = parts
-    cover_url = _url_from_callback(source, ref_id)
-    if not cover_url:
-        await query.edit_message_text('Не удалось определить обложку.')
-        return
-
-    async def _reply(text: str) -> None:
-        try:
-            await query.edit_message_text(text)
-        except Exception:
-            try:
-                await query.edit_message_caption(text)
-            except Exception:
-                await query.message.reply_text(text)
 
     try:
-        result = await api_client.save_cover_url(int(book_id_str), cover_url)
-        await _reply(f'«{result["title"]}» теперь с обложкой!')
+        result = await api_client.save_cover_ref(int(book_id), source, ref_id)
+        await _say_on(query, f'«{result["title"]}» теперь с обложкой!')
     except Exception:
-        await _reply(f'Не удалось сохранить обложку для книги #{book_id_str}. Попробуй ещё раз.')
+        await _say_on(query, f'Не удалось сохранить обложку для книги #{book_id}. Попробуй ещё раз.')
 
 
 async def removeBookCallback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

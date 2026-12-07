@@ -78,10 +78,20 @@ class TestCoverCallback:
     async def test_success_uses_title_from_api_response(self):
         from handlers.books import coverCallback, COVER_GOOGLE
         update, ctx = make_cover_query(f'{COVER_GOOGLE}:7:abc123')
-        with patch('handlers.books.api_client.save_cover_url', return_value={'ok': True, 'title': 'Анна Каренина'}):
+        with patch('handlers.books.api_client.save_cover_ref', return_value={'ok': True, 'title': 'Анна Каренина'}) as save:
             await coverCallback(update, ctx)
+        save.assert_awaited_once_with(7, COVER_GOOGLE, 'abc123')
         text = update.callback_query.edit_message_text.call_args[0][0]
         assert '«Анна Каренина»' in text
+
+    @pytest.mark.asyncio
+    async def test_skip_says_so(self):
+        from handlers.books import coverCallback, COVER_SKIP
+        update, ctx = make_cover_query(f'{COVER_SKIP}:7')
+        with patch('handlers.books.api_client.save_cover_ref') as save:
+            await coverCallback(update, ctx)
+        save.assert_not_called()
+        assert update.callback_query.edit_message_text.call_args[0][0] == 'Без обложки, окей.'
 
     @pytest.mark.asyncio
     async def test_success_ignores_stale_user_data(self):
@@ -91,7 +101,7 @@ class TestCoverCallback:
         from handlers.books import coverCallback, COVER_GOOGLE
         update, ctx = make_cover_query(f'{COVER_GOOGLE}:7:abc123')
         ctx.user_data['cover_book_title'] = '«Война и мир»'
-        with patch('handlers.books.api_client.save_cover_url', return_value={'ok': True, 'title': 'Анна Каренина'}):
+        with patch('handlers.books.api_client.save_cover_ref', return_value={'ok': True, 'title': 'Анна Каренина'}) as save:
             await coverCallback(update, ctx)
         text = update.callback_query.edit_message_text.call_args[0][0]
         assert '«Анна Каренина»' in text
@@ -101,7 +111,7 @@ class TestCoverCallback:
     async def test_api_error_falls_back_to_book_id(self):
         from handlers.books import coverCallback, COVER_GOOGLE
         update, ctx = make_cover_query(f'{COVER_GOOGLE}:7:abc123')
-        with patch('handlers.books.api_client.save_cover_url', side_effect=Exception('boom')):
+        with patch('handlers.books.api_client.save_cover_ref', side_effect=Exception('boom')):
             await coverCallback(update, ctx)
         text = update.callback_query.edit_message_text.call_args[0][0]
         assert '#7' in text

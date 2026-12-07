@@ -1,13 +1,13 @@
-import asyncio
 import functools
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from telegram import Bot, Update
 from telegram.ext import ContextTypes
 
 import api_client
+from handlers.common import sleep_until
 
 _FRONTEND_URL = os.getenv('FRONTEND_URL', '').rstrip('/')
 _TELEGRAM_CHAT_ID = os.getenv('TELEGRAM_CHAT_ID', '')
@@ -137,9 +137,11 @@ async def surveyRemind(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
 
 @_admin_only
 async def finalizeSurvey(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
-    """/finalize — triggers the same aggregation as running finalize_survey.py
-    by hand (via POST /api/bot/survey/finalize), then announces the outcome.
-    Safe to run more than once — the backend is idempotent."""
+    """/finalize — the next step of closing the award, whichever it is (via
+    POST /api/bot/survey/finalize, same as finalize_survey.py): count the
+    answers after the deadline, and later close the «Книга года» second round
+    once its deadline passes. Safe to run any time — each run either does the
+    next step or says where things stand."""
     try:
         result = await api_client.finalize_survey()
     except Exception:
@@ -156,26 +158,21 @@ async def finalizeSurvey(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
         return
 
     if status == 'pending_tiebreak':
-        try:
-            tiebreak = await api_client.get_survey_tiebreak()
-        except Exception:
-            await update.message.reply_text(_ERROR_TEXT)
-            return
-        if tiebreak and not tiebreak['resolved']:
-            await update.message.reply_text(_tiebreak_invite_text(tiebreak['deadline']))
-        else:
-            await update.message.reply_text('Второй тур ещё не закрыт — дождись его дедлайна и запусти close_tiebreak.py.')
+        await update.message.reply_text(
+            f'Второй тур за «Книгу года» ещё идёт — до {_format_date(result["tiebreak_deadline"])}. '
+            f'После этого отправь /finalize ещё раз, чтобы его закрыть.'
+        )
         return
-
-    if status == 'already_closed':
-        await update.message.reply_text(f'🎉 Итоги премии подведены!\n\n{_results_link()}')
+    if status == 'tiebreak_tied':
+        await update.message.reply_text(
+            'Во втором туре снова ничья (или никто не проголосовал) — победителя автоматически не выбрать, '
+            'нужно решить вручную в базе.'
+        )
         return
-
-    # status == 'finalized' — just computed for the first time by this call.
-    if result['tiebreak_opened']:
+    if status == 'finalized' and result['tiebreak_opened']:
         await update.message.reply_text(_tiebreak_invite_text(result['tiebreak_deadline']))
         return
-
+    # finalized without a tie, the second round just closed (tiebreak_closed), or already_closed
     await update.message.reply_text(f'🎉 Итоги премии подведены!\n\n{_results_link()}')
 
 
@@ -188,6 +185,22 @@ async def _survey_was_opened() -> bool:
     return bool(meta.get('opened_at'))
 
 
+async def _post_at(moment, post) -> None:
+    """The survey's timers: `moment(meta)` says when, `post(meta)` what to send
+    to the club chat. Stays quiet if there's no club chat, the survey has
+    closed or never opened, or the moment had already passed at startup."""
+    if not _TELEGRAM_CHAT_ID:
+        return
+    try:
+        meta = await api_client.get_survey_meta()
+    except Exception:
+        return
+    if meta['is_closed']:
+        return
+    if await sleep_until(moment(meta)) and await _survey_was_opened():
+        await post(meta)
+
+
 async def announceDeadlineWhenReached(bot: Bot) -> None:
     """Fire-and-forget background task started once at process startup:
     sleeps until SURVEY_DEADLINE, then posts to the club chat that
@@ -198,33 +211,18 @@ async def announceDeadlineWhenReached(bot: Bot) -> None:
     is what actually starts JobQueue's scheduler; a bare asyncio.sleep needs
     nothing extra and just recomputes the remaining time on every restart.
     If the process happens to restart exactly after the deadline has already
-    passed, this deliberately stays quiet instead of re-announcing — anyone
+    passed, this deliberately stays quiet instead of re-announcing — an admin
     can still run /finalize by hand regardless.
     """
-    if not _TELEGRAM_CHAT_ID:
-        return
-    try:
-        meta = await api_client.get_survey_meta()
-    except Exception:
-        return
-    if meta['is_closed']:
-        return
-
-    deadline = datetime.fromisoformat(meta['deadline'])
-    seconds = (deadline - datetime.now(timezone.utc)).total_seconds()
-    if seconds <= 0:
-        return
-
-    await asyncio.sleep(seconds)
-    if not await _survey_was_opened():
-        return
-    await bot.send_message(
-        chat_id=_TELEGRAM_CHAT_ID,
-        text=(
-            'Приём ответов на премию «Книга года» завершён!\n\n'
-            'Когда будете готовы подвести итоги — отправьте /finalize.'
-        ),
-    )
+    async def post(_meta: dict) -> None:
+        await bot.send_message(
+            chat_id=_TELEGRAM_CHAT_ID,
+            text=(
+                'Приём ответов на премию «Книга года» завершён!\n\n'
+                'Когда будете готовы подвести итоги — отправьте /finalize.'
+            ),
+        )
+    await _post_at(lambda meta: datetime.fromisoformat(meta['deadline']), post)
 
 
 async def remindBeforeDeadline(bot: Bot) -> None:
@@ -232,21 +230,7 @@ async def remindBeforeDeadline(bot: Bot) -> None:
     announceDeadlineWhenReached: sleeps until remind_at(deadline), then posts
     the reminder with its image to the club chat. A restart after that moment
     stays quiet (/survey_remind still works by hand)."""
-    if not _TELEGRAM_CHAT_ID:
-        return
-    try:
-        meta = await api_client.get_survey_meta()
-    except Exception:
-        return
-    if meta['is_closed']:
-        return
-
-    seconds = (remind_at(meta['deadline']) - datetime.now(timezone.utc)).total_seconds()
-    if seconds <= 0:
-        return
-
-    await asyncio.sleep(seconds)
-    if not await _survey_was_opened():
-        return
-    with open(_REMIND_IMAGE, 'rb') as photo:
-        await bot.send_photo(chat_id=_TELEGRAM_CHAT_ID, photo=photo, caption=_remind_text(meta))
+    async def post(meta: dict) -> None:
+        with open(_REMIND_IMAGE, 'rb') as photo:
+            await bot.send_photo(chat_id=_TELEGRAM_CHAT_ID, photo=photo, caption=_remind_text(meta))
+    await _post_at(lambda meta: remind_at(meta['deadline']), post)
