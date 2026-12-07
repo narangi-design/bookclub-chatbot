@@ -52,7 +52,7 @@ BOT_TOKEN=
 API_URL=https://your-api.example.com
 BOT_SECRET=
 FRONTEND_URL=https://your-frontend.example.com   # used to build /survey and /survey/results links in survey announcements
-TELEGRAM_CHAT_ID=   # club group chat id — where the SURVEY_DEADLINE announcement gets posted (see handlers/survey.py's announceDeadlineWhenReached)
+TELEGRAM_CHAT_ID=   # club group chat id — where the survey deadline announcement gets posted (see handlers/survey.py's announceDeadlineWhenReached)
 ```
 
 In production the bot runs as the `chatbot` service of the project's `docker compose` stack on the VPS and receives updates via webhook at `https://bot.bookclub.narangi.design`. There is no polling mode.

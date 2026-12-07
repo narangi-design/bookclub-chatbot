@@ -289,3 +289,21 @@ async def test_announce_deadline_already_past_at_startup_skips():
         await announceDeadlineWhenReached(bot)
     mock_sleep.assert_not_called()
     bot.send_message.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_announce_deadline_moved_later_sleeps_again():
+    # the deadline was moved later while the bot slept: no early post, it waits for the new one
+    from datetime import datetime, timedelta, timezone
+    from handlers.survey import announceDeadlineWhenReached
+    bot = MagicMock(send_message=AsyncMock())
+    now = datetime.now(timezone.utc)
+    first = {**META, 'deadline': (now + timedelta(seconds=30)).isoformat()}
+    moved = {**META, 'deadline': (now + timedelta(days=1)).isoformat()}
+    with patch('handlers.survey._TELEGRAM_CHAT_ID', '-100123'), \
+         patch('handlers.survey.api_client.get_survey_meta', side_effect=[first, moved, moved]), \
+         patch('handlers.common.asyncio.sleep', new_callable=AsyncMock) as mock_sleep:
+        await announceDeadlineWhenReached(bot)
+    assert mock_sleep.call_count == 2
+    assert mock_sleep.call_args_list[1][0][0] > 3600
+    bot.send_message.assert_called_once()

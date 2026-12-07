@@ -90,7 +90,7 @@ _background_tasks: set[asyncio.Task] = set()
 async def _on_startup():
     # Needed here (not just lazily on first webhook call below) so the
     # deadline-watch task below can send a message through _tg_app.bot even
-    # if no Telegram update arrives before SURVEY_DEADLINE.
+    # if no Telegram update arrives before the survey's deadline.
     await _tg_app.initialize()
     for coro in (announceDeadlineWhenReached(_tg_app.bot), remindBeforeDeadline(_tg_app.bot), restoreMeetingReminder(_tg_app.bot)):
         task = asyncio.create_task(coro)

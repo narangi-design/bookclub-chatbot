@@ -176,19 +176,12 @@ async def finalizeSurvey(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(f'🎉 Итоги премии подведены!\n\n{_results_link()}')
 
 
-async def _survey_was_opened() -> bool:
-    """Checked when a timer wakes: a survey nobody opened gets no reminder or closing post."""
-    try:
-        meta = await api_client.get_survey_meta()
-    except Exception:
-        return False
-    return bool(meta.get('opened_at'))
-
-
 async def _post_at(moment, post) -> None:
     """The survey's timers: `moment(meta)` says when, `post(meta)` what to send
     to the club chat. Stays quiet if there's no club chat, the survey has
-    closed or never opened, or the moment had already passed at startup."""
+    closed or never opened, or the moment had already passed at startup.
+    The dates live in the api's `surveys` row and can be moved: on waking it
+    rereads them and goes back to sleep if the moment moved later."""
     if not _TELEGRAM_CHAT_ID:
         return
     try:
@@ -197,13 +190,23 @@ async def _post_at(moment, post) -> None:
         return
     if meta['is_closed']:
         return
-    if await sleep_until(moment(meta)) and await _survey_was_opened():
-        await post(meta)
+    when = moment(meta)
+    while await sleep_until(when):
+        try:
+            meta = await api_client.get_survey_meta()
+        except Exception:
+            return
+        if moment(meta) > when:
+            when = moment(meta)
+            continue
+        if meta.get('opened_at'):
+            await post(meta)
+        return
 
 
 async def announceDeadlineWhenReached(bot: Bot) -> None:
     """Fire-and-forget background task started once at process startup:
-    sleeps until SURVEY_DEADLINE, then posts to the club chat that
+    sleeps until the survey's deadline, then posts to the club chat that
     submissions closed and /finalize is ready to run.
 
     A plain asyncio timer rather than PTB's JobQueue — this bot runs
