@@ -3,15 +3,18 @@ with notification) and reminds REMINDER_LEAD_MINUTES before the start —
 unless it was announced less than NO_REMINDER_WITHIN_MINUTES ahead, when the
 announcement itself is fresh enough.
 
-The pinned announcement *is* the bot's state (the api only gets a copy of
-each confirmed announcement, POST /api/bot/meetings, for the Mini App's
-«Встреча» row — the bot never reads it back):
-- rescheduling = a new /meeting; the bot finds its previous announcement as
-  the chat's pinned message, unpins it and says "перенесено";
+Each confirmed announcement is saved in the api (POST /api/bot/meetings —
+also the Mini App's «Встреча» row), and that copy is how the bot finds its
+previous one (`_previous_announcement`) — not «the chat's pinned message»,
+since the club pins polls, files and posts over it:
+- rescheduling = a new /meeting; the bot unpins its previous announcement
+  and says "перенесено";
 - the reminder is an in-process asyncio task, and on startup
-  `restoreMeetingReminder` re-arms it from the pinned announcement's text.
-  A restart inside the last hour before the meeting skips the reminder
-  (there's no way to know whether it already went out).
+  `restoreMeetingReminder` re-arms it from that announcement. A restart
+  inside the last hour before the meeting skips the reminder (there's no way
+  to know whether it already went out).
+Announcements from before the api kept them are still found as the pinned
+message (also the fallback while the api is down).
 
 /meeting starts a short conversation. The date and time come from free text
 (the command's own args, the message it replies to, and plain-text replies
@@ -27,6 +30,7 @@ import asyncio
 import logging
 import os
 import re
+from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 
 from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, ReplyParameters, Update
@@ -116,6 +120,35 @@ async def _pinned_announcement(bot: Bot, chat_id: int):
         return None
     starts_at = parse_announced_time(pinned.text, pinned.date)
     return (pinned, starts_at) if starts_at else None
+
+
+@dataclass
+class _Announcement:
+    message_id: int
+    starts_at: datetime
+    announced_at: datetime
+    book_line: str | None  # known only from a pinned message's text
+
+
+async def _previous_announcement(bot: Bot, chat_id: int) -> _Announcement | None:
+    """The bot's last meeting announcement in the chat: the api's copy, or the
+    pinned message if that's ours and newer (one from before the api kept
+    them, or one whose save failed) — whichever was posted later."""
+    found: list[_Announcement] = []
+    try:
+        saved = await api_client.get_latest_meeting()
+    except Exception:
+        logger.warning('could not read the last meeting from the api', exc_info=True)
+        saved = None
+    if saved and int(saved['chat_id']) == chat_id:
+        found.append(_Announcement(int(saved['message_id']), datetime.fromisoformat(saved['starts_at']),
+                                   datetime.fromisoformat(saved['created_at']), None))
+    pinned = await _pinned_announcement(bot, chat_id)
+    if pinned:
+        message, starts_at = pinned
+        book = _BOOK_LINE_RE.search(message.text or '')
+        found.append(_Announcement(message.message_id, starts_at, message.date, book.group(0) if book else None))
+    return max(found, key=lambda a: a.message_id, default=None)
 
 
 async def _send_reminder_at(bot: Bot, chat_id: int, announce_id: int, starts_at: datetime,
@@ -281,8 +314,8 @@ async def confirmMeetingCallback(update: Update, context: ContextTypes.DEFAULT_T
     bot = context.bot
     here = query.message.chat.id
     chat_id = _club_chat_id(here)
-    previous = await _pinned_announcement(bot, chat_id)
-    was = previous[1] if previous and previous[1] > now and previous[1] != starts_at else None
+    previous = await _previous_announcement(bot, chat_id)
+    was = previous.starts_at if previous and previous.starts_at > now and previous.starts_at != starts_at else None
 
     header = '⚠️ Заседание перенесено!' if was else '📚 Назначено заседание клуба!'
     will_remind = _wants_reminder(starts_at, now)
@@ -300,7 +333,7 @@ async def confirmMeetingCallback(update: Update, context: ContextTypes.DEFAULT_T
 
     if previous:
         try:
-            await bot.unpin_chat_message(chat_id=chat_id, message_id=previous[0].message_id)
+            await bot.unpin_chat_message(chat_id=chat_id, message_id=previous.message_id)
         except Exception:
             logger.info('unpin of previous meeting announcement failed', exc_info=True)
     pinned = True
@@ -327,22 +360,25 @@ async def confirmMeetingCallback(update: Update, context: ContextTypes.DEFAULT_T
             pass
     await query.edit_message_text(
         '✅ Анонс в чате клуба.' if pinned else
-        '✅ Анонс отправил, но закрепить не смог — дайте мне право закреплять сообщения. '
-        'Без закрепа напоминание не переживёт перезапуск бота.'
+        '✅ Анонс отправил, но закрепить не смог — дайте мне право закреплять сообщения.'
     )
 
 
 async def restoreMeetingReminder(bot: Bot) -> None:
-    """Started once at process startup: re-arm the reminder from the pinned
-    announcement, if there is one, it was posted early enough to need a
-    reminder (judged by its send date) and the reminder time is still ahead."""
+    """Started once at process startup: re-arm the reminder for the last
+    announcement, if it was posted early enough to need one (judged by its
+    send date) and the reminder time is still ahead."""
     if not _TELEGRAM_CHAT_ID:
         return
-    found = await _pinned_announcement(bot, int(_TELEGRAM_CHAT_ID))
+    chat_id = int(_TELEGRAM_CHAT_ID)
+    found = await _previous_announcement(bot, chat_id)
     if not found:
         return
-    message, starts_at = found
-    book = _BOOK_LINE_RE.search(message.text or '')
-    if _arm_reminder(bot, int(_TELEGRAM_CHAT_ID), message.message_id, starts_at, message.date,
-                     book.group(0) if book else None):
-        logger.info('meeting reminder restored for %s', starts_at.isoformat())
+    book_line = found.book_line
+    if book_line is None:
+        try:
+            book_line = _current_book_line((await api_client.get_club_status())['current_book'])
+        except Exception:
+            logger.info('no book line for the restored reminder', exc_info=True)
+    if _arm_reminder(bot, chat_id, found.message_id, found.starts_at, found.announced_at, book_line):
+        logger.info('meeting reminder restored for %s', found.starts_at.isoformat())

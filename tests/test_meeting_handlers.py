@@ -87,6 +87,19 @@ def saved():
         yield save
 
 
+@pytest.fixture(autouse=True)
+def latest():
+    """The api's last saved announcement — none by default, so the pinned message is the fallback."""
+    with patch('handlers.meetings.api_client.get_latest_meeting', AsyncMock(return_value=None)) as get:
+        yield get
+
+
+def saved_meeting(starts_at, message_id=90, chat_id=CHAT_ID):
+    announced = datetime.now(timezone.utc) - timedelta(days=1)
+    return {'starts_at': starts_at.isoformat(), 'chat_id': chat_id, 'message_id': message_id,
+            'created_at': announced.isoformat()}
+
+
 @pytest.fixture
 def armed():
     """Capture _arm_reminder calls instead of starting real sleeping tasks."""
@@ -291,6 +304,35 @@ class TestConfirmMeeting:
         assert f'(было: {format_meeting_time(old)})' in text
 
     @pytest.mark.asyncio
+    async def test_reschedule_found_in_the_api_under_someone_elses_pin(self, armed, latest):
+        # the club pinned a poll over the announcement — the bot still finds its own
+        old, new = future(2), future(4)
+        latest.return_value = saved_meeting(old, message_id=90)
+        update, query = make_query(new)
+        bot = make_bot(pinned=announcement(future(9), from_id=1, message_id=200))
+        await mt.confirmMeetingCallback(update, make_context(bot=bot))
+        bot.unpin_chat_message.assert_awaited_once_with(chat_id=CHAT_ID, message_id=90)
+        text = bot.send_message.call_args.kwargs['text']
+        assert text.startswith('⚠️ Заседание перенесено!') and f'(было: {format_meeting_time(old)})' in text
+
+    @pytest.mark.asyncio
+    async def test_the_later_of_api_copy_and_own_pin_wins(self, armed, latest):
+        latest.return_value = saved_meeting(future(1), message_id=90)
+        update, query = make_query(future(5))
+        bot = make_bot(pinned=announcement(future(3), message_id=111))  # an unsaved later one
+        await mt.confirmMeetingCallback(update, make_context(bot=bot))
+        bot.unpin_chat_message.assert_awaited_once_with(chat_id=CHAT_ID, message_id=111)
+
+    @pytest.mark.asyncio
+    async def test_api_down_falls_back_to_the_pin(self, armed, latest):
+        latest.side_effect = Exception('api down')
+        update, query = make_query(future(4))
+        bot = make_bot(pinned=announcement(future(2)))
+        await mt.confirmMeetingCallback(update, make_context(bot=bot))
+        bot.unpin_chat_message.assert_awaited_once_with(chat_id=CHAT_ID, message_id=111)
+        assert bot.send_message.call_args.kwargs['text'].startswith('⚠️ Заседание перенесено!')
+
+    @pytest.mark.asyncio
     async def test_past_pinned_announcement_is_unpinned_but_not_a_reschedule(self, armed):
         update, query = make_query(future())
         bot = make_bot(pinned=announcement(future(-7)))
@@ -358,6 +400,17 @@ class TestReminder:
         await mt.restoreMeetingReminder(bot)
         pinned = bot.get_chat.return_value.pinned_message
         armed.assert_called_once_with(bot, CHAT_ID, 111, starts_at, pinned.date, BOOK_LINE)
+
+    @pytest.mark.asyncio
+    async def test_restore_from_the_api_under_someone_elses_pin(self, armed, latest, library):
+        starts_at = future(2)
+        latest.return_value = saved_meeting(starts_at, message_id=90)
+        bot = make_bot(pinned=announcement(future(9), from_id=1, message_id=200))
+        await mt.restoreMeetingReminder(bot)
+        args = armed.call_args.args
+        assert args[:4] == (bot, CHAT_ID, 90, starts_at)
+        assert args[4] == datetime.fromisoformat(latest.return_value['created_at'])
+        assert args[5] == BOOK_LINE  # from the current book, the api's copy has no text
 
     @pytest.mark.asyncio
     async def test_restore_ignores_foreign_pin(self, armed):

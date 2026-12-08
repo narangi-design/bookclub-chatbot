@@ -129,6 +129,11 @@ async def get_club_status() -> dict:
     return await _call('GET', '/club-status', bot=False)
 
 
+async def get_latest_meeting() -> dict | None:
+    """The last confirmed announcement {starts_at, chat_id, message_id, created_at}, or None."""
+    return (await _call('GET', '/meetings/latest'))['meeting']
+
+
 async def save_meeting(starts_at: str, chat_id: int, message_id: int) -> dict:
     """A confirmed /meeting announcement, so the app knows the next meeting."""
     return await _call('POST', '/meetings', json={
