@@ -1,8 +1,9 @@
 import asyncio
 import html
+import os
 from datetime import datetime, timezone
 
-from telegram import Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
 
@@ -27,9 +28,26 @@ async def sleep_until(when: datetime) -> bool:
     await asyncio.sleep(seconds)
     return True
 
+# The Mini App's direct link (BotFather short name `app`). A plain URL button: web_app
+# buttons don't work in groups, a t.me link opens the app anywhere.
+MINI_APP_URL = os.getenv('MINI_APP_URL', 'https://t.me/EliteBookClubBot/app')
+
+
+def app_button() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[InlineKeyboardButton('Открыть приложение', url=MINI_APP_URL)]])
+
+
+APP_TEXT = (
+    'Приложение клуба 🪨\n\n'
+    'Прямо в Telegram: что читаем сейчас, когда встреча, добавить книгу с обложкой, '
+    'порекомендовать что угодно и разобрать свои книги в очереди.'
+)
+
+
 HELP_TEXT = (
     'Привет, я камень элитного книжного клуба! Управляю списком книг и выбором следующей книги для чтения.\n\n'
     'Вот с чем я могу помочь:\n\n'
+    '/app — открыть приложение клуба: книги, встреча, рекомендации — без команд\n'
     '/add — добавить книгу в список. Формат: Имя Фамилия — Название книги\n'
     '/remove — убрать свою книгу из списка\n'
     '/my_books — посмотреть свои книги в предложке\n'
@@ -48,7 +66,11 @@ HELP_TEXT = (
 
 
 async def helpCommand(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
-    await update.message.reply_text(HELP_TEXT)
+    await update.message.reply_text(HELP_TEXT, reply_markup=app_button())
+
+
+async def appCommand(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
+    await update.message.reply_text(APP_TEXT, reply_markup=app_button())
 
 
 async def hello(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:

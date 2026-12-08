@@ -110,3 +110,27 @@ async def test_welcome_without_known_member_uses_plain_greeting():
         await welcomeNewMembers(update, make_context())
     text = update.message.reply_text.call_args[0][0]
     assert text.startswith('👋 Добро пожаловать в элитный книжный клуб 📚')
+
+
+@pytest.mark.asyncio
+async def test_welcome_carries_the_app_button():
+    from handlers.common import MINI_APP_URL
+    from handlers.welcome import welcomeNewMembers
+    update = _join_update(_member())
+    with _patch_api(), patch('handlers.welcome._TELEGRAM_CHAT_ID', ''):
+        await welcomeNewMembers(update, make_context())
+    assert '/app' in update.message.reply_text.call_args[0][0]
+    button = update.message.reply_text.call_args.kwargs['reply_markup'].inline_keyboard[0][0]
+    assert (button.text, button.url) == ('Открыть приложение', MINI_APP_URL)
+
+
+@pytest.mark.asyncio
+async def test_app_and_help_commands_carry_the_app_button():
+    from handlers.common import APP_TEXT, HELP_TEXT, MINI_APP_URL, appCommand, helpCommand
+    for command, text in ((appCommand, APP_TEXT), (helpCommand, HELP_TEXT)):
+        update = make_poll_update()
+        await command(update, make_context())
+        args, kwargs = update.message.reply_text.call_args
+        assert args[0] == text
+        assert kwargs['reply_markup'].inline_keyboard[0][0].url == MINI_APP_URL
+    assert '/app' in HELP_TEXT

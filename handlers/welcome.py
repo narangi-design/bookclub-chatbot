@@ -6,7 +6,7 @@ from telegram.constants import ParseMode
 from telegram.ext import ContextTypes
 
 import api_client
-from handlers.common import book_label
+from handlers.common import app_button, book_label
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +42,7 @@ async def welcomeNewMembers(update: Update, _: ContextTypes.DEFAULT_TYPE) -> Non
     if members and all(u.is_bot for u in members):
         return
     newcomers = [u for u in members if not u.is_bot]
-    await update.message.reply_text(await welcomeText(newcomers), parse_mode=ParseMode.HTML)
+    await update.message.reply_text(await welcomeText(newcomers), parse_mode=ParseMode.HTML, reply_markup=app_button())
 
 
 async def welcomeText(newcomers: list) -> str:
@@ -63,5 +63,6 @@ async def welcomeText(newcomers: list) -> str:
         lines.append(status_line)
 
     lines.append('Файлы для чтения, ссылки на аудиокниги смотри в последних закрепах 📌')
+    lines.append('📱 У клуба есть приложение — кнопка под этим сообщением или /app в любой момент')
     lines.append('А чтобы узнать, что я умею, пиши /help 🪨')
     return '\n\n'.join(lines)
