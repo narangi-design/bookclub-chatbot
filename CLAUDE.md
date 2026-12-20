@@ -12,13 +12,14 @@ This bot is one of three related repos and only handles the Telegram layer — i
 
 ## Commands
 
+Run the tests in a throwaway container from the bot image — no network, no `.env`, code read-only — **not on the host**: there `load_dotenv()` picks up the root prod `.env` and `API_URL` defaults to the prod api on `localhost:8000`, so a call a test forgot to mock would hit prod (see the root `../CLAUDE.md`, «Tests»). From the parent dir:
+
 ```bash
-python3 -m pytest -p no:cacheprovider                                   # run all tests (from this dir, no venv on the VPS)
-python3 -m pytest -p no:cacheprovider tests/test_books_handlers.py      # single file
-python3 -m pytest -p no:cacheprovider tests/test_books_handlers.py::TestRemoveBook::test_no_args_shows_help  # single test
+docker run --rm --network none -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD/bookclub-chatbot:/app:ro" --entrypoint python bookclub-chatbot -m pytest -q -p no:cacheprovider                                # all tests
+docker run --rm --network none -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD/bookclub-chatbot:/app:ro" --entrypoint python bookclub-chatbot -m pytest -q -p no:cacheprovider tests/test_books_handlers.py   # single file (or a ::node id)
 ```
 
-**Prod deploy** (this VPS, see the root `../CLAUDE.md`): `cd .. && docker compose build chatbot && docker compose up -d chatbot`. Telegram's webhook points at `https://bot.bookclub.narangi.design` → host nginx → this container.
+**Prod deploy** (this VPS, see the root `../CLAUDE.md`): only `cd .. && ./deploy.sh chatbot` — it runs every check first; never `docker compose build`/`up` by hand. Telegram's webhook points at `https://bot.bookclub.narangi.design` → host nginx → this container.
 
 Env vars (in prod they come from the root `../.env` via `docker-compose.yml`, where `API_URL` is overridden to the internal `http://api:8000`):
 ```
