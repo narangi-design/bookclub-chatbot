@@ -232,3 +232,35 @@ async def test_second_round_create_poll_db_error_sends_warning():
     context.bot.send_message.assert_called_once()
     warning = context.bot.send_message.call_args[1]['text']
     assert '⚠️' in warning
+
+
+# ---------------------------------------------------------------------------
+# a poll overtaken by /choose
+# ---------------------------------------------------------------------------
+
+CHOSEN = {'id': 9, 'title': 'Дюна', 'author_name': 'Фрэнк Герберт'}
+
+
+@pytest.mark.asyncio
+async def test_results_after_choose_say_the_poll_decides_nothing():
+    from handlers.polls import pollResults
+    update = make_reply_update([5, 3])
+    result = {'ok': True, 'poll_id': 1, 'winner': None, 'tied_books': None, 'superseded_by': CHOSEN, 'total_voters': 8}
+    with patch('handlers.polls.api_client.save_poll_results', new_callable=AsyncMock, return_value=result):
+        await pollResults(update, make_context())
+    text = update.message.reply_text.call_args.args[0]
+    assert 'уже выбрали без голосования' in text
+    assert '«Дюна», Фрэнк Герберт' in text
+    update.message.reply_photo.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_no_second_round_after_choose():
+    from handlers.polls import secondRound
+    update = make_reply_update([3, 3])
+    context = make_context()
+    result = {'ok': True, 'poll_id': 1, 'winner': None, 'tied_books': None, 'superseded_by': CHOSEN, 'total_voters': 6}
+    with patch('handlers.polls.api_client.save_poll_results', new_callable=AsyncMock, return_value=result):
+        await secondRound(update, context)
+    assert 'уже выбрали без голосования' in update.message.reply_text.call_args.args[0]
+    context.bot.send_poll.assert_not_called()

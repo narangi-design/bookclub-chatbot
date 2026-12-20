@@ -26,6 +26,7 @@ Part of the [Book Club](https://github.com/stars/narangi-design/lists/book-club)
 | `/create_poll` | Start a vote (weighted sample of 12 books) |
 | `/results` | Save poll results — reply to a closed poll |
 | `/second_round` | Start a runoff vote when the first round is tied — reply to the tied poll |
+| `/choose [Title]` | Club admins: the club reads a queued book next without a poll — «вне очереди», or out of an unresolved tie (bare `/choose` offers the tied books) |
 | `/cover` | Add a cover image to a book that doesn't have one |
 | `/discussion` | Attach a discussion recording to a book — reply to the video message |
 | `/search query` | Find a book by title or author (any status) |
@@ -94,6 +95,7 @@ api/index.py        # FastAPI app, handler registration
 handlers/
   books.py          # /add, /remove, /my_books, /cover, /discussion
   polls.py          # /create_poll, /results, /second_round
+  choose.py         # /choose — a book chosen without a poll
   survey.py         # /survey_start, /survey_remind, /finalize, reminder + deadline announcements
   search.py         # /search
   recommendations.py # /recommend

@@ -22,6 +22,10 @@ from handlers.books import (
     REMOVE, PICK_COVER, PICK_DISCUSSION, COVER_GOOGLE, COVER_LITRES, COVER_SKIP, COVER_UPLOAD_CANCEL,
 )
 from handlers.polls import createPoll, pollResults, secondRound
+from handlers.choose import (
+    chooseBook, pickChooseCallback, confirmChooseCallback, cancelChooseCallback,
+    CHOOSE, CHOOSE_OK, CHOOSE_NO,
+)
 from handlers.survey import surveyStart, surveyRemind, finalizeSurvey, announceDeadlineWhenReached, remindBeforeDeadline
 from handlers.welcome import welcomeNewMembers
 from handlers.announce import announce_book, announce_removal, post_recommendation, withdraw_recommendation
@@ -75,6 +79,10 @@ def _build_app() -> Application:
     tg_app.add_handler(CommandHandler('create_poll', createPoll))
     tg_app.add_handler(CommandHandler('results', pollResults))
     tg_app.add_handler(CommandHandler('second_round', secondRound))
+    tg_app.add_handler(CommandHandler('choose', chooseBook))
+    tg_app.add_handler(CallbackQueryHandler(pickChooseCallback, pattern=f'^{CHOOSE}:'))
+    tg_app.add_handler(CallbackQueryHandler(confirmChooseCallback, pattern=f'^{CHOOSE_OK}:'))
+    tg_app.add_handler(CallbackQueryHandler(cancelChooseCallback, pattern=f'^{CHOOSE_NO}$'))
     tg_app.add_handler(CommandHandler('survey_start', surveyStart))
     tg_app.add_handler(CommandHandler('survey_remind', surveyRemind))
     tg_app.add_handler(CommandHandler('finalize', finalizeSurvey))

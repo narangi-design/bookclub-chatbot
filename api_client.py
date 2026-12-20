@@ -123,6 +123,20 @@ async def save_poll_results(telegram_poll_id: str, total_voters: int, options: l
     })
 
 
+async def get_unresolved_tie() -> dict | None:
+    """{'poll_id', 'books': [{id, title, author_name}]} — the tie of the latest
+    poll that nothing settled, or None."""
+    return (await _call('GET', '/choice/tie'))['tie']
+
+
+async def choose_book(book_id: int) -> dict:
+    """/choose: the club reads this queued book next without a poll. The api
+    decides 'tiebreak' (a book out of an unresolved tie) or 'decision';
+    returns that `method` and the same card fields as a poll winner. A book
+    that isn't in the queue (anymore) → HTTPStatusError 409."""
+    return await _call('POST', f'/books/{book_id}/choose')
+
+
 async def get_club_status() -> dict:
     """{'current_book': {id, title, author_id, author_name, ...} | None,
     'state': 'reading' | 'choosing' | 'unknown'} — the api's one definition."""

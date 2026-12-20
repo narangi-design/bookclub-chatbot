@@ -52,6 +52,36 @@ async def createPoll(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
 
 
 
+def elected_text(header: str, card: dict, last_line: str | None = None) -> str:
+    """The announcement of the book the club reads next — the poll winner
+    (/results) and an out-of-turn pick (/choose) share it. `card` is the api's
+    elected-book card (book_title, author_name, member_*, added_at, poll_appearances)."""
+    member = (
+        f'@{card["member_username"]}' if card.get('member_username')
+        else card.get('member_fullname') or 'Участник'
+    )
+    added_at = ''
+    if card.get('added_at'):
+        d = card['added_at'][:10].split('-')
+        added_at = f'\nЖдёт своего часа с: {d[2]}.{d[1]}.{d[0][2:]}'
+    appearances = card.get('poll_appearances') or 0
+    author = f', {card["author_name"]}' if card.get('author_name') else ''
+    text = (
+        f'{header}\n\n'
+        f'Выбор клуба: «{card["book_title"]}»{author}\n'
+        f'В списке благодаря: {member}'
+        f'{added_at}\n'
+        f'Голосований пройдено: {appearances}'
+    )
+    return f'{text}\n{last_line}' if last_line else text
+
+
+def superseded_text(chosen: dict) -> str:
+    """The poll came after the club chose a book itself (/choose): the votes
+    are kept, but they elect nothing."""
+    return f'Голоса сохранил, но книгу уже выбрали без голосования: {book_label(chosen)}. Этот опрос ничего не решает.'
+
+
 def _poll_vote_options(tg_poll) -> list[dict]:
     return [{'option_index': i, 'votes_count': opt.voter_count} for i, opt in enumerate(tg_poll.options)]
 
@@ -74,6 +104,9 @@ async def secondRound(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         await update.message.reply_text('Не нашёл опрос в базе. Убедись, что опрос был создан через бота.')
         return
 
+    if chosen := result.get('superseded_by'):
+        await update.message.reply_text(superseded_text(chosen))
+        return
     tied_books = result.get('tied_books')
     if not tied_books:
         await update.message.reply_text('Но нам не нужен второй тур, книгу уже выбрали. 🤔')
@@ -117,24 +150,10 @@ async def pollResults(update: Update, _: ContextTypes.DEFAULT_TYPE) -> None:
         winner = result.get('winner')
         tied_books = result.get('tied_books')
         total = result.get('total_voters', poll.total_voter_count)
-        if winner:
-            member = (
-                f'@{winner["member_username"]}' if winner.get('member_username')
-                else winner.get('member_fullname') or 'Участник'
-            )
-            added_at = ''
-            if winner.get('added_at'):
-                d = winner['added_at'][:10].split('-')
-                added_at = f'\nЖдёт своего часа с: {d[2]}.{d[1]}.{d[0][2:]}'
-            appearances = winner.get('poll_appearances') or 0
-            text = (
-                f'Голосование завершено!\n\n'
-                f'Выбор клуба: «{winner["book_title"]}», {winner["author_name"]}\n'
-                f'В списке благодаря: {member}'
-                f'{added_at}\n'
-                f'Голосований пройдено: {appearances}\n'
-                f'{winner["votes"]} из {total} голосов'
-            )
+        if chosen := result.get('superseded_by'):
+            await update.message.reply_text(superseded_text(chosen))
+        elif winner:
+            text = elected_text('Голосование завершено!', winner, f'{winner["votes"]} из {total} голосов')
             cover_url = winner.get('cover_url')
             if cover_url:
                 await update.message.reply_photo(photo=cover_url, caption=text)
